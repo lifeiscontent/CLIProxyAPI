@@ -161,7 +161,7 @@ func (h *Handler) RequestAnthropicToken(c *gin.Context) {
 			return
 		}
 		var errStart error
-		if forwarder, errStart = startCallbackForwarder(anthropicCallbackPort, "anthropic", targetURL); errStart != nil {
+		if forwarder, errStart = startCallbackForwarder(h.cfg.Host, anthropicCallbackPort, "anthropic", targetURL); errStart != nil {
 			log.WithError(errStart).Error("failed to start anthropic callback forwarder")
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to start callback server"})
 			return
@@ -335,7 +335,7 @@ func (h *Handler) RequestCodexToken(c *gin.Context) {
 			return
 		}
 		var errStart error
-		if forwarder, errStart = startCallbackForwarderWithTargetResolver(callbackPort, "codex", func(r *http.Request) string {
+		if forwarder, errStart = startCallbackForwarderWithTargetResolver(h.cfg.Host, callbackPort, "codex", func(r *http.Request) string {
 			return h.resolveCodexCallbackForwardTarget(r, targetURL, siwcTargetURL)
 		}); errStart != nil {
 			log.WithError(errStart).Error("failed to start codex callback forwarder")
@@ -832,7 +832,7 @@ func (h *Handler) requestAntigravityToken(c *gin.Context, v8Login bool) {
 			return
 		}
 		var errStart error
-		if forwarder, errStart = startCallbackForwarder(antigravity.CallbackPort, "antigravity", targetURL); errStart != nil {
+		if forwarder, errStart = startCallbackForwarder(h.cfg.Host, antigravity.CallbackPort, "antigravity", targetURL); errStart != nil {
 			if v8Login {
 				CancelOAuthSession(state)
 			}
@@ -2395,7 +2395,7 @@ func (h *Handler) RequestGoogleUltraToken(c *gin.Context) {
 			return
 		}
 		var errStart error
-		if forwarder, errStart = startCallbackForwarder(googleultra.CallbackPort, "google-ultra", targetURL); errStart != nil {
+		if forwarder, errStart = startCallbackForwarder(h.cfg.Host, googleultra.CallbackPort, "google-ultra", targetURL); errStart != nil {
 			CancelOAuthSession(state)
 			log.WithError(errStart).Error("failed to start google-ultra callback forwarder")
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to start callback server"})

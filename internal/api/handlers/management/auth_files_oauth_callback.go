@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,13 +47,13 @@ func isWebUIRequest(c *gin.Context) bool {
 	}
 }
 
-func startCallbackForwarder(port int, provider, targetBase string) (*callbackForwarder, error) {
-	return startCallbackForwarderWithTargetResolver(port, provider, func(*http.Request) string {
+func startCallbackForwarder(bindHost string, port int, provider, targetBase string) (*callbackForwarder, error) {
+	return startCallbackForwarderWithTargetResolver(bindHost, port, provider, func(*http.Request) string {
 		return targetBase
 	})
 }
 
-func startCallbackForwarderWithTargetResolver(port int, provider string, resolveTarget func(*http.Request) string) (*callbackForwarder, error) {
+func startCallbackForwarderWithTargetResolver(bindHost string, port int, provider string, resolveTarget func(*http.Request) string) (*callbackForwarder, error) {
 	if resolveTarget == nil {
 		return nil, fmt.Errorf("callback forwarder target resolver is required")
 	}
@@ -67,7 +68,12 @@ func startCallbackForwarderWithTargetResolver(port int, provider string, resolve
 		stopForwarderInstance(port, prev)
 	}
 
-	addr := fmt.Sprintf("0.0.0.0:%d", port)
+	// server.host may carry the bracketed IPv6 spelling; JoinHostPort adds its own brackets.
+	bindHost = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(bindHost), "["), "]")
+	if bindHost == "" {
+		bindHost = "0.0.0.0"
+	}
+	addr := net.JoinHostPort(bindHost, strconv.Itoa(port))
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("failed to listen on %s: %w", addr, err)
