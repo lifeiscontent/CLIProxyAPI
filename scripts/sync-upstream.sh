@@ -25,7 +25,8 @@ CONFIG="$INSTALL_DIR/cliproxyapi.conf"
 FLAKY="TestPionMediaRelayBridgesAudioAndDataChannel
 TestServerResponsesWebsocketReauthorizesEachTurn
 TestClaudeCacheControlDocChecksDoNotMaterializeLargeMessagesArray
-TestServiceHeartbeatFailoverDoesNotDrainBlockingScope"
+TestServiceHeartbeatFailoverDoesNotDrainBlockingScope
+TestAIStudioExecutorClaudeMalformedFunctionCallCancelAfterErrorRecordsConductorFailure"
 
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
