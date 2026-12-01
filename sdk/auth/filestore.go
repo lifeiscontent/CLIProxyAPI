@@ -144,6 +144,11 @@ func (s *FileTokenStore) Save(ctx context.Context, auth *cliproxyauth.Auth) (str
 			}
 			if existing, errRead := os.ReadFile(path); errRead == nil {
 				if jsonEqual(existing, raw) {
+					// Upstream skips the write when nothing changed. An older
+					// credential file can still have a permissive mode, so restrict it.
+					if errChmod := os.Chmod(path, 0o600); errChmod != nil {
+						return "", fmt.Errorf("auth filestore: restrict existing permissions failed: %w", errChmod)
+					}
 					break
 				}
 			} else if !os.IsNotExist(errRead) {
