@@ -454,6 +454,52 @@ func antigravityRequestedTargetModel(ctx context.Context, auth *Auth, routeModel
 	return selected.ID
 }
 
+func hasRequestedAntigravityThinkingLevel(routeModel string, opts cliproxyexecutor.Options) bool {
+	if len(opts.OriginalRequest) == 0 && !thinking.ParseSuffix(routeModel).HasSuffix {
+		return false
+	}
+	from := strings.TrimSpace(opts.SourceFormat.String())
+	if from == "" {
+		from = "antigravity"
+	}
+	return thinking.RequestedAntigravityThinkingLevel(opts.OriginalRequest, from, strings.TrimSpace(routeModel)) != ""
+}
+
+func hasAntigravityModelStates(auths []*Auth) bool {
+	for _, candidate := range auths {
+		if candidate != nil && len(candidate.ModelStates) > 0 && strings.EqualFold(strings.TrimSpace(candidate.Provider), "antigravity") {
+			return true
+		}
+	}
+	return false
+}
+
+// isAuthBlockedForAntigravitySelectionModel checks whether auth is blocked for
+// checkModel, and when an Antigravity candidate is blocked on checkModel, re-checks
+// against the resolved thinking variant (if different). Keeping healthy checkModels
+// untouched preserves post-auth variant interceptors while ensuring a cooldown on
+// one tier (e.g. gemini-4-neon-medium) does not block a healthy sibling tier
+// (e.g. gemini-4-neon-high).
+func isAuthBlockedForAntigravitySelectionModel(
+	ctx context.Context,
+	auth *Auth,
+	routeModel, checkModel string,
+	opts cliproxyexecutor.Options,
+	cfg *internalconfig.Config,
+	now time.Time,
+) (bool, blockReason, time.Time, string) {
+	blocked, reason, next := isAuthBlockedForModelForRequest(ctx, auth, checkModel, now, opts.Headers)
+	if !blocked || auth == nil || len(auth.ModelStates) == 0 || !strings.EqualFold(strings.TrimSpace(auth.Provider), "antigravity") {
+		return blocked, reason, next, checkModel
+	}
+	requestedTarget := antigravityRequestedTargetModel(ctx, auth, routeModel, checkModel, opts, cfg)
+	if requestedTarget == "" {
+		return blocked, reason, next, checkModel
+	}
+	targetBlocked, targetReason, targetNext := isAuthBlockedForModelForRequest(ctx, auth, requestedTarget, now, opts.Headers)
+	return targetBlocked, targetReason, targetNext, requestedTarget
+}
+
 func isAuthBlockedByQuotaOrAuthForAntigravityRequest(ctx context.Context, auth *Auth, routeModel, checkModel string, opts cliproxyexecutor.Options, cfg *internalconfig.Config, now time.Time, clientHeaders ...http.Header) bool {
 	if isAuthBlockedByQuotaOrAuthForModelForRequest(ctx, auth, checkModel, now, clientHeaders...) {
 		return true
