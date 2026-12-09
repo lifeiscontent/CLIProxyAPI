@@ -832,6 +832,22 @@ func stripAntigravityAICodeMetadata(hints *antigravityModelCapabilityHints) {
 	hints.aicodeFlagsLoaded = false
 }
 
+func cloneAntigravityThinkingGroups(groups map[string]map[string]int) map[string]map[string]int {
+	if len(groups) == 0 {
+		return nil
+	}
+	out := make(map[string]map[string]int, len(groups))
+	for group, levels := range groups {
+		if len(levels) > 0 {
+			out[group] = maps.Clone(levels)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func (h antigravityModelCapabilityHints) clone() antigravityModelCapabilityHints {
 	return antigravityModelCapabilityHints{
 		catalogModels:                                (sdkauth.AntigravityModelCapabilityHints{CatalogModels: h.catalogModels}).Clone().CatalogModels,
@@ -841,6 +857,8 @@ func (h antigravityModelCapabilityHints) clone() antigravityModelCapabilityHints
 		ModelIDs:                                     maps.Clone(h.ModelIDs),
 		thinkingGroupWebSearch:                       maps.Clone(h.thinkingGroupWebSearch),
 		explicitThinkingWebSearch:                    maps.Clone(h.explicitThinkingWebSearch),
+		thinkingGroups:                               cloneAntigravityThinkingGroups(h.thinkingGroups),
+		thinkingWebSearch:                            maps.Clone(h.thinkingWebSearch),
 		deprecatedModelReroutes:                      maps.Clone(h.deprecatedModelReroutes),
 		deprecatedModelEnums:                         maps.Clone(h.deprecatedModelEnums),
 		adaptiveThinkingModelIDs:                     maps.Clone(h.adaptiveThinkingModelIDs),
@@ -1224,6 +1242,7 @@ func buildPersistedAntigravityCapabilityHintsValue(project, endpoint string, hin
 		UnavailableModelIDs:                          hints.unavailableModelIDs,
 		WebSearchModelIDs:                            persistedAntigravityWebSearchModelIDs(hints),
 		ThinkingWebSearch:                            persistedAntigravityThinkingWebSearch(hints),
+		ThinkingGroups:                               hints.thinkingGroups,
 		DeprecatedModelReroutes:                      hints.deprecatedModelReroutes,
 		DeprecatedModelEnums:                         hints.deprecatedModelEnums,
 		AdaptiveThinkingModelIDs:                     hints.adaptiveThinkingModelIDs,
@@ -1255,6 +1274,8 @@ func parsePersistedAntigravityCapabilityHints(metadata map[string]any, expectedP
 		catalogModels:                                hints.CatalogModels,
 		ModelIDs:                                     hints.ModelIDs,
 		unavailableModelIDs:                          hints.UnavailableModelIDs,
+		thinkingGroups:                               hints.ThinkingGroups,
+		thinkingWebSearch:                            hints.ThinkingWebSearch,
 		WebSearchModelIDs:                            hints.WebSearchModelIDs,
 		thinkingGroupWebSearch:                       maps.Clone(hints.ThinkingWebSearch),
 		explicitThinkingWebSearch:                    persistedDisabledThinkingWebSearch(hints.ThinkingWebSearch),
@@ -1550,8 +1571,8 @@ func (s *Service) fetchAntigravityModelCapabilityHints(ctx context.Context, auth
 				snapshotEnums = make(map[string]string)
 			}
 			current.snapshotEnums = snapshotEnums
-			current.snapshotGroups = hints.thinkingGroups
-			current.snapshotThinkingWebSearch = hints.thinkingWebSearch
+			current.snapshotGroups = cloneAntigravityThinkingGroups(hints.thinkingGroups)
+			current.snapshotThinkingWebSearch = maps.Clone(hints.thinkingWebSearch)
 			current.snapshotDeprecatedReroutes = hints.deprecatedModelReroutes
 			current.snapshotDeprecatedEnums = hints.deprecatedModelEnums
 			current.snapshotCapabilities = buildCoreModelCatalogCapabilities(hints)
@@ -1564,8 +1585,6 @@ func (s *Service) fetchAntigravityModelCapabilityHints(ctx context.Context, auth
 			hints.thinkingGroupWebSearch = extractAntigravityThinkingGroupWebSearch(hints.thinkingGroups)
 			hints.explicitThinkingWebSearch = normalizeAntigravityExplicitThinkingWebSearch(hints.thinkingWebSearch)
 			hints.modelEnums = nil
-			hints.thinkingGroups = nil
-			hints.thinkingWebSearch = nil
 			current.hints, current.expiresAt, current.lastUsed = hints.clone(), expiresAt, now
 			antigravityCapabilityCache[cacheKey] = current
 			delete(antigravityAuthFailureCache, flightKey)
@@ -3485,6 +3504,111 @@ func synthesizeAntigravityBareGeminiFamilyModels(models []*ModelInfo, hints anti
 	return models
 }
 
+func synthesizeAntigravityThinkingGroupModelInfos(models, staticModels []*ModelInfo, hints antigravityModelCapabilityHints, reservedAliases map[string]struct{}, excluded ...string) []*ModelInfo {
+	if hints.ModelIDs == nil || len(hints.thinkingGroups) == 0 {
+		return models
+	}
+	byID := make(map[string]*ModelInfo, len(models))
+	for _, m := range models {
+		if m != nil {
+			byID[normalizeAntigravityFetchedModelID(m.ID)] = m
+		}
+	}
+	staticByID := make(map[string]*ModelInfo, len(staticModels))
+	for _, m := range staticModels {
+		if m != nil {
+			staticByID[normalizeAntigravityFetchedModelID(m.ID)] = m
+		}
+	}
+	groupIDs := make([]string, 0, len(hints.thinkingGroups))
+	for group := range hints.thinkingGroups {
+		groupIDs = append(groupIDs, group)
+	}
+	slices.Sort(groupIDs)
+	for _, rawGroup := range groupIDs {
+		normGroup := normalizeAntigravityFetchedModelID(rawGroup)
+		if normGroup == "" {
+			continue
+		}
+		// Gemini families use native variant routing. Unsuffixed Anthropic IDs
+		// belong to native Claude OAuth credentials unless explicitly aliased by user config.
+		if coreauth.IsAntigravityAnthropicModel(normGroup) || antigravitycatalog.IsBareGeminiFamilyID(normGroup) {
+			continue
+		}
+		if _, reserved := reservedAliases[normGroup]; reserved {
+			continue
+		}
+		if _, blocked := hints.unavailableModelIDs[normGroup]; blocked {
+			continue
+		}
+		if coreauth.AntigravityModelExcluded(normGroup, excluded) {
+			continue
+		}
+		if _, alreadyPresent := byID[normGroup]; alreadyPresent {
+			continue
+		}
+		rawLevels := hints.thinkingGroups[rawGroup]
+		if len(rawLevels) == 0 {
+			continue
+		}
+		eligibleLimits := make(map[string]int, len(rawLevels))
+		eligibleLevels := make([]string, 0, len(rawLevels))
+		hasWS := false
+		for rawLevel, limit := range rawLevels {
+			level := strings.ToLower(strings.TrimSpace(rawLevel))
+			if level == "" || limit <= 0 || !antigravitycatalog.ValidThinkingSuffix(level) {
+				continue
+			}
+			variantID := normGroup + "-" + level
+			if _, available := hints.ModelIDs[variantID]; !available {
+				continue
+			}
+			if _, blocked := hints.unavailableModelIDs[variantID]; blocked {
+				continue
+			}
+			if coreauth.AntigravityModelExcluded(variantID, excluded) {
+				continue
+			}
+			if byID[variantID] == nil && staticByID[variantID] == nil {
+				continue
+			}
+			eligibleLimits[level] = limit
+			eligibleLevels = append(eligibleLevels, level)
+			if _, okWS := hints.WebSearchModelIDs[variantID]; okWS || hints.thinkingWebSearch[variantID] {
+				hasWS = true
+			}
+		}
+		defaultLevel := antigravitycatalog.SelectDefaultThinkingLevel(eligibleLimits, nil)
+		if defaultLevel == "" {
+			continue
+		}
+		defaultVariant := normGroup + "-" + defaultLevel
+		var created *ModelInfo
+		if base := byID[defaultVariant]; base != nil {
+			created = cloneAntigravityModelInfo(base)
+		} else if staticBase := staticByID[defaultVariant]; staticBase != nil {
+			created = cloneAntigravityModelInfo(staticBase)
+		} else {
+			continue
+		}
+		created.ID = normGroup
+		created.Name = normGroup
+		created.SourceModelID = defaultVariant
+		created.DisplayName = stripAntigravityVariantDisplaySuffix(created.DisplayName)
+		if created.DisplayName == "" || strings.EqualFold(created.DisplayName, defaultVariant) {
+			created.DisplayName = normGroup
+		}
+		created.Description = stripAntigravityVariantDisplaySuffix(created.Description)
+		created.Thinking = &registry.ThinkingSupport{Levels: antigravitycatalog.OrderThinkingLevels(eligibleLevels)}
+		if hasWS {
+			created.SupportsWebSearch = true
+		}
+		models = append(models, created)
+		byID[normGroup] = created
+	}
+	return models
+}
+
 func filterAntigravityModels(models []*ModelInfo, hints antigravityModelCapabilityHints) []*ModelInfo {
 	if hints.ModelIDs == nil {
 		return models
@@ -3527,6 +3651,7 @@ func (s *Service) antigravityModelsAndCandidatesForHintsWithConfig(auth *coreaut
 	candidates := cloneAntigravityModelInfos(baseModels)
 	candidates = addAntigravityCatalogModelInfos(candidates, hints, nil, business)
 	candidates = synthesizeAntigravityDeprecatedModelInfos(candidates, staticModels, hints)
+	candidates = synthesizeAntigravityThinkingGroupModelInfos(candidates, staticModels, hints, nil)
 	candidates = applyAntigravityFetchedModelCapabilities(candidates, hints)
 	candidates = synthesizeAntigravityBareGeminiFamilyModels(candidates, hints, nil, nil)
 	candidates = appendDistinctModels(candidates, s.pluginModelsForProvider("antigravity"))
@@ -3535,6 +3660,7 @@ func (s *Service) antigravityModelsAndCandidatesForHintsWithConfig(auth *coreaut
 	reservedAliases := explicitOAuthAliasTargets(cfg, "antigravity", auth.AuthKind(), auth.Attributes)
 	models := addAntigravityCatalogModelInfos(baseModels, hints, excluded, business)
 	models = synthesizeAntigravityDeprecatedModelInfos(models, staticModels, hints, excluded...)
+	models = synthesizeAntigravityThinkingGroupModelInfos(models, staticModels, hints, reservedAliases, excluded...)
 	models = applyAntigravityFetchedModelCapabilities(models, hints)
 	models = applyExcludedModels(models, excluded)
 	models = synthesizeAntigravityBareGeminiFamilyModels(models, hints, excluded, reservedAliases)

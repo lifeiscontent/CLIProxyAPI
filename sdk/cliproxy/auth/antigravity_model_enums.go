@@ -2141,7 +2141,18 @@ func SelectAntigravityModel(ctx context.Context, auth *Auth, upstreamModelID, le
 					matchedGroup = selection.selectThinkingVariant(level, excluded, lookupEnum, lookupGroupLimit)
 				}
 				if selection.Enum == "" && !hasModel(selection.ID) {
-					if group := selection.selectBareGeminiFamilyVariant(level, excluded, lookupEnum, hasModel, lookupGroupLimit); group != "" {
+					parsedLevels := make(map[string]int)
+					groups.Get(ojson.Escape(selection.ID)).ForEach(func(k, v ojson.Result) bool {
+						if v.Type == ojson.Number {
+							if limit, errLimit := strconv.Atoi(v.Raw); errLimit == nil && limit > 0 {
+								parsedLevels[k.Str] = limit
+							}
+						}
+						return true
+					})
+					if group := selection.selectDeclaredThinkingVariant(level, excluded, lookupEnum, hasModel, parsedLevels); group != "" {
+						matchedGroup = group
+					} else if group := selection.selectBareGeminiFamilyVariant(level, excluded, lookupEnum, hasModel, lookupGroupLimit); group != "" {
 						matchedGroup = group
 					}
 				}
@@ -2209,7 +2220,9 @@ func SelectAntigravityModel(ctx context.Context, auth *Auth, upstreamModelID, le
 					matchedGroup = selection.selectThinkingVariant(level, excluded, lookupEnum, lookupGroupLimit)
 				}
 				if selection.Enum == "" && !hasModel(selection.ID) {
-					if group := selection.selectBareGeminiFamilyVariant(level, excluded, lookupEnum, hasModel, lookupGroupLimit); group != "" {
+					if group := selection.selectDeclaredThinkingVariant(level, excluded, lookupEnum, hasModel, snapshot.ThinkingGroups[selection.ID]); group != "" {
+						matchedGroup = group
+					} else if group := selection.selectBareGeminiFamilyVariant(level, excluded, lookupEnum, hasModel, lookupGroupLimit); group != "" {
 						matchedGroup = group
 					}
 				}
@@ -3079,6 +3092,32 @@ func resolveAntigravityStaticThinkingWebSearchFromMap(group, modelID string, gro
 		}
 	}
 	return registry.AntigravityStaticThinkingVariantSupportsWebSearch(group, modelID, memberLevels...)
+}
+
+// Gemini families use their own priority and only cap explicitly matched levels.
+func (selection *AntigravityModelSelection) selectDeclaredThinkingVariant(requested string, excluded []string, lookupEnum func(string) string, hasModel func(string) bool, levels map[string]int) string {
+	if len(levels) == 0 || antigravitycatalog.IsBareGeminiFamilyID(selection.ID) {
+		return ""
+	}
+	group := selection.ID
+	eligible := func(level string) bool {
+		if !antigravitycatalog.ValidThinkingSuffix(level) || len(group)+1+len(level) > antigravityModelEnumMaxBytes {
+			return false
+		}
+		target := group + "-" + level
+		return !AntigravityModelExcluded(target, excluded) && hasModel(target)
+	}
+	level := requested
+	if levels[level] <= 0 || !eligible(level) {
+		level = antigravitycatalog.SelectDefaultThinkingLevel(levels, eligible)
+	}
+	if level == "" {
+		return ""
+	}
+	selection.ID = group + "-" + level
+	selection.Enum = lookupEnum(selection.ID)
+	selection.MaxOutputTokens = levels[level]
+	return group
 }
 
 func readAntigravityModelEnumDoc(ctx context.Context, client kvstore.KVClient, key string) (ojson.Result, error) {

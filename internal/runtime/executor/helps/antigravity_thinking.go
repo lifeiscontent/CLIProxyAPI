@@ -234,7 +234,7 @@ func ApplyAntigravityRequestThinkingDocContext(ctx context.Context, doc *ojson.D
 	level := strings.TrimSpace(string(model.Level))
 	effectiveLevel := ""
 	switch {
-	case model.MaxOutputTokens > 0 && level != "":
+	case model.MaxOutputTokens > 0 && level != "" && strings.HasSuffix(strings.ToLower(model.ID), "-"+strings.ToLower(level)):
 		effectiveLevel = level
 	case model.BareGeminiResolved && level != "":
 		if _, variant, ok := antigravitycatalog.BareGeminiFamilyID(model.ID); ok && variant != "" {
