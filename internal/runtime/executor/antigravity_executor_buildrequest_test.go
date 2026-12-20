@@ -2572,3 +2572,56 @@ func TestAntigravityBuildRequest_AnonymousAuthHashesNonInt64SessionID(t *testing
 		})
 	}
 }
+
+func TestAntigravityBuildRequest_BareGeminiOutputLimit(t *testing.T) {
+	auth := &cliproxyauth.Auth{Metadata: map[string]any{"project_id": "project-1"}}
+	for _, tc := range []struct {
+		name, fields string
+		catalogLimit int
+		rule         string
+		want         string
+	}{
+		{"omitted", "", 0, "", ""},
+		{"explicit", `,"generationConfig":{"maxOutputTokens":512}`, 0, "", "512"},
+		{"no inferred cap", `,"generationConfig":{"maxOutputTokens":70000}`, 0, "", "70000"},
+		{"known cap without caller limit", "", 65536, "", "65536"},
+		{"snake case", `,"generation_config":{"max_output_tokens":1024}`, 0, "", "1024"},
+		{"smallest alias wins", `,"generation_config":{"maxOutputTokens":400},"generationConfig":{"max_output_tokens":800}`, 0, "", "400"},
+		{"nonpositive", `,"generationConfig":{"maxOutputTokens":0}`, 0, "", ""},
+		{"catalog cap", `,"generationConfig":{"maxOutputTokens":2048}`, 1024, "", "1024"},
+		{"smaller caller limit", `,"generationConfig":{"maxOutputTokens":512}`, 1024, "", "512"},
+		{"override last", `,"generationConfig":{"maxOutputTokens":512}`, 0, "override", "768"},
+		{"filter last", `,"generation_config":{"max_output_tokens":512}`, 0, "filter", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selection := cliproxyauth.AntigravityModelSelection{ID: "gemini-4-neon-high", BareGeminiResolved: true, MaxOutputTokens: tc.catalogLimit}
+			payload := []byte(`{"request":{"contents":[{"role":"user","parts":[{"text":"hi"}]}]` + tc.fields + `}}`)
+			cfg := &config.Config{}
+			models := []config.PayloadModelRule{{Name: "gemini-*"}}
+			switch tc.rule {
+			case "override":
+				cfg.Payload.Override = []config.PayloadRule{{Models: models, Params: map[string]any{"generationConfig.maxOutputTokens": 768}}}
+			case "filter":
+				cfg.Payload.Filter = []config.PayloadFilterRule{{Models: models, Params: []string{"generationConfig.maxOutputTokens"}}}
+			}
+			exec := NewAntigravityExecutor(cfg)
+			req := cliproxyexecutor.Request{Model: "gemini-4-neon", Payload: payload}
+			fin := helps.NewPayloadFinalizerWithSourceModels(cfg, exec.Identifier(), selection.ID, "antigravity", "request", payload, req, cliproxyexecutor.Options{}, req.Model)
+			for _, stream := range []bool{false, true} {
+				ctx := helps.WithPayloadFinalizer(t.Context(), fin)
+				_, body, errBuild := exec.buildRequestForModelDoc(ctx, auth, "test", selection, ojson.NewDoc(payload), stream, "", "https://example.invalid")
+				if errBuild != nil {
+					t.Fatal(errBuild)
+				}
+				if got := ojson.GetBytes(body, "request.generationConfig.maxOutputTokens").Raw; got != tc.want {
+					t.Errorf("stream=%v maxOutputTokens = %q, want %q", stream, got, tc.want)
+				}
+				for _, alias := range []string{"generationConfig.max_output_tokens", "generation_config.maxOutputTokens", "generation_config.max_output_tokens"} {
+					if ojson.GetBytes(body, "request."+alias).Exists() {
+						t.Errorf("stream=%v retained alias %s", stream, alias)
+					}
+				}
+			}
+		})
+	}
+}

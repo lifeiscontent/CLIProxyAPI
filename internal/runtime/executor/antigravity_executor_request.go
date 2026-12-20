@@ -772,9 +772,15 @@ func (e *AntigravityExecutor) buildRequestForModelDocRouted(
 	// Continuation leg 2+ requests intentionally omit generationConfig, tools,
 	// contents, and systemInstruction; avoid re-synthesizing them.
 	if !isContinuationReq {
-		// A matched variant limits output using the same catalog as its ID and enum.
-		if selection.MaxOutputTokens > 0 {
-			helps.CapAntigravityMaxOutputTokensDoc(doc, selection.MaxOutputTokens, isClaudeModel)
+		outputLimit := selection.MaxOutputTokens
+		if outputLimit == 0 && selection.BareGeminiResolved {
+			// Bare-family fallback has no catalog cap. Normalize only a supplied limit.
+			if requested, ok := antigravityRequestedMaxOutputTokensDoc(doc); ok && requested > 0 {
+				outputLimit = requested
+			}
+		}
+		if outputLimit > 0 {
+			helps.CapAntigravityMaxOutputTokensDoc(doc, outputLimit, isClaudeModel)
 		} else if maxOut, ok := antigravityRequestedMaxOutputTokensDoc(doc); ok {
 			modelInfo := registry.LookupModelInfo(modelName, "antigravity")
 			if modelInfo == nil && lowerModel != modelName {
@@ -803,7 +809,7 @@ func (e *AntigravityExecutor) buildRequestForModelDocRouted(
 					_ = doc.Set("request.toolConfig.functionCallingConfig.mode", "VALIDATED")
 				}
 			}
-		} else if selection.MaxOutputTokens == 0 {
+		} else if outputLimit == 0 {
 			stripAntigravityMaxOutputTokensDoc(doc)
 		}
 	}
