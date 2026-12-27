@@ -1426,6 +1426,8 @@ oauth:
       # preserve-stream-usage-metadata: false   # preserve intermediate usage in upstream SSE frames
       # user-agent-platform: darwin/arm64       # host or an explicit Go OS/architecture pair
       # strict-hub-envelope: false              # generate session-scoped Hub request IDs
+      # Let the native Antigravity CLI use the proxy: CLOUD_CODE_URL=http://<host>:<port>/antigravity-cloudcode/<api-key>
+      # cloud-code-passthrough: false
       # Set connection-pool.reuse-within-turn to true to reuse one connection across legs without cross-turn pooling.
       # Set connection-pool.share-with-probes to true to share an enabled credential pool with discovery.
       # Use credits as a last resort after free-tier Claude quota is exhausted.

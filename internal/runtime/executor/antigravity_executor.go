@@ -1226,7 +1226,12 @@ func (e *AntigravityExecutor) HttpRequest(ctx context.Context, auth *cliproxyaut
 	}
 
 	// Content-Length is managed automatically by Go's http.Client from the Body
-	httpReq.Header.Set("User-Agent", resolveUserAgent(auth, e.cfg))
+	// The native CLI keeps its own User-Agent, because it must match the payload.
+	userAgent := origHeaders.Get("User-Agent")
+	if !strings.HasPrefix(userAgent, "antigravity/cli/") {
+		userAgent = resolveUserAgent(auth, e.cfg)
+	}
+	httpReq.Header.Set("User-Agent", userAgent)
 
 	if httpReq.URL != nil {
 		if auth != nil &&

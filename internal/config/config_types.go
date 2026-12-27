@@ -333,6 +333,10 @@ type AntigravityConfig struct {
 	UserAgentPlatform           string `yaml:"user-agent-platform,omitempty" json:"user-agent-platform,omitempty"`
 	StrictHubEnvelope           bool   `yaml:"strict-hub-envelope,omitempty" json:"strict-hub-envelope,omitempty"`
 
+	// CloudCodePassthrough enables /antigravity-cloudcode/<api-key>/v1internal*.
+	// Native Antigravity clients use this base URL in CLOUD_CODE_URL. Defaults to false.
+	CloudCodePassthrough bool `yaml:"cloud-code-passthrough,omitempty" json:"cloud-code-passthrough,omitempty"`
+
 	// SensitiveWords is a list of words to obfuscate with invisible combining grapheme joiners in system instructions.
 	SensitiveWords []string `yaml:"sensitive-words,omitempty" json:"sensitive-words,omitempty"`
 

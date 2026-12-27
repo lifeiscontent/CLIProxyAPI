@@ -1829,6 +1829,11 @@ func resolveAntigravityRequestBaseURL(auth *cliproxyauth.Auth) string {
 	return resolveAntigravityCCPAFallbackBaseURL(auth, "")
 }
 
+// AntigravityRequestBaseURL returns the Cloud Code base URL for auth.
+func AntigravityRequestBaseURL(auth *cliproxyauth.Auth) string {
+	return resolveAntigravityRequestBaseURL(auth)
+}
+
 func antigravityLoadCodeAssistBaseURL(auth *cliproxyauth.Auth) string {
 	return resolveAntigravityRequestBaseURL(auth)
 }
